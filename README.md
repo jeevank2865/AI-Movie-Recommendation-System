@@ -1,6 +1,16 @@
 # AI Movie Recommendation System
 
-# Project Description
+[Open the live demo](https://jeevan-movie-recommender.onrender.com)
+
+## Try the recommendation lab
+
+1. Select **Taste Blend** and keep *Avatar* and *Inception*, or pick two to five favorites.
+2. Choose **Closest matches** and click **Recommend**. Each card shows average cosine similarity to the selected films and up to four shared catalog tags.
+3. Switch to **More variety** and click **Recommend** again. Open **How were these movies ranked?** to compare the mean similarity within each result set.
+
+The baseline averages the seed movies’ rows in the precomputed similarity matrix and excludes the seeds. The diversity mode selects from the top 100 candidates using maximal marginal relevance. After the first pick, its objective is 0.65 × average seed similarity − 0.35 × maximum similarity to an already selected film. Shared tags describe overlap. The score is a similarity measure, not a probability of user satisfaction.
+
+## Project Description
 This project is an AI Movie Recommendation System built using Streamlit and powered by a Machine Learning model. It allows users to discover movies in two ways: by selecting a movie title or by choosing a genre/tag.
 
 The recommendation engine uses TF-IDF Vectorization and Cosine Similarity to find movies similar to the selected title based on their combined tags (genres, keywords, cast, and director).
@@ -39,7 +49,7 @@ It also integrates with the TMDB API to display:
 	•	YouTube trailers
 	•	Direct links (IMDB, Netflix, Prime Video, YouTube)
 
-Users can also save movies to a persistent watchlist
+Users can also save movies to a session watchlist
 
 ## Features
 
@@ -77,8 +87,8 @@ In this project, we use cosine similarity to measure the similarity between movi
 
 1. Clone the repository:
     ```bash
-    git clone https://github.com/your-username/movie-recommendation-system.git
-    cd ai-movie-recommendation-system
+    git clone https://github.com/jeevank2865/AI-Movie-Recommendation-System.git
+    cd AI-Movie-Recommendation-System
     ```
 
 2. Install the required packages:
@@ -87,7 +97,7 @@ In this project, we use cosine similarity to measure the similarity between movi
     ```
 3. Add your TMDB API key:
    ```bash
-    TMDB_API_KEY = "YOUR_API_KEY"
+    export TMDB_API_KEY="YOUR_API_KEY"
     ```
 4. Run the Streamlit app:
    ```bash
