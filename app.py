@@ -9,7 +9,8 @@ import re
 # STREAMLIT CONFIG
 st.set_page_config(page_title="AI Movie Recommender", layout="wide")
 
-TMDB_API_KEY = "858b753c5a8668245484bd49f654309f"
+import os
+TMDB_API_KEY = os.environ.get('TMDB_API_KEY', '')
 
 # SAFE REQUEST FUNCTION
 def safe_request(url, retries=3, delay=1, timeout=5):
@@ -71,8 +72,12 @@ def show_html_banner():
     )
 
 # LOAD MOVIE DATA
-with open("movie_data.pkl", "rb") as f:
-    movies, cosine_sim = pickle.load(f)
+@st.cache_resource
+def load_model():
+    with open("movie_data.pkl", "rb") as f:
+        return pickle.load(f)
+
+movies, cosine_sim = load_model()
 
 required = {"movie_id", "title", "overview", "tags"}
 if not required.issubset(set(movies.columns)):
@@ -182,13 +187,13 @@ def get_recommendations_by_title(title):
     if title not in movies["title"].values:
         return pd.DataFrame()
 
-    idx = movies[movies["title"] == title].index[0]
+    idx = movies["title"].tolist().index(title)
     sim_scores = sorted(
         list(enumerate(cosine_sim[idx])),
         key=lambda x: x[1],
         reverse=True
     )
-    indices = [i for i, _ in sim_scores[1:11]]
+    indices = [i for i, _ in sim_scores if i != idx][:10]
     return movies.iloc[indices]
 
 def get_recommendations_by_tag(tag):
