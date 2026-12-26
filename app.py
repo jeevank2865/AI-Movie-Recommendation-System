@@ -3,6 +3,7 @@ import streamlit as st
 import pandas as pd
 import requests
 import pickle
+from urllib.parse import urlencode
 import csv
 from pathlib import Path
 import re
@@ -136,17 +137,33 @@ def fetch_movie_details(movie_id):
         "original_language": data.get("original_language", "N/A")
     }
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=3600)
 def fetch_trailer(movie_id):
-    url = f"https://api.themoviedb.org/3/movie/{movie_id}/videos?api_key={TMDB_API_KEY}"
-    data = safe_request(url)
-    if not data:
-        return None
-
-    for v in data.get("results", []):
-        if v.get("type") == "Trailer" and v.get("site") == "YouTube":
-            return f"https://www.youtube.com/watch?v={v.get('key')}"
+    candidates = []
+    if TMDB_API_KEY:
+        data = safe_request(f"https://api.themoviedb.org/3/movie/{movie_id}/videos?api_key={TMDB_API_KEY}") or {}
+        videos = sorted(data.get("results", []), key=lambda video: not video.get("official"))
+        candidates.extend(v.get("key") for v in videos
+                          if v.get("type") == "Trailer" and v.get("site") == "YouTube")
+    if not any(valid_video_id(key) for key in candidates):
+        imdb_id = poster_index().get(int(movie_id))
+        if imdb_id:
+            try:
+                response = requests.get(f"https://v3-cinemeta.strem.io/meta/movie/{imdb_id}.json", timeout=4)
+                response.raise_for_status()
+                meta = response.json().get("meta", {})
+                candidates.extend(t.get("source") for t in meta.get("trailers", [])
+                                  if t.get("type", "Trailer").lower() == "trailer")
+                candidates.extend(t.get("ytId") for t in meta.get("trailerStreams", []))
+            except (requests.RequestException, ValueError):
+                pass
+    for key in candidates:
+        if valid_video_id(key):
+            return f"https://www.youtube.com/watch?v={key}"
     return None
+
+def valid_video_id(key):
+    return isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9_-]{11}", key)
 
 @st.cache_data(show_spinner=False)
 def get_director_info(movie_id):
@@ -309,9 +326,12 @@ if st.session_state.popup_movie_id:
     # Trailer
     st.write("### 🎞 Trailer")
     if trailer_embed:
-        st.components.v1.iframe(trailer_embed, height=300)
+        st.video(trailer)
+        st.link_button("Watch trailer on YouTube", trailer)
     else:
-        st.info("Trailer not available.")
+        year = str(details.get("release", ""))[:4]
+        query = " ".join(filter(None, [details["title"], year if year.isdigit() else "", "official movie trailer"]))
+        st.link_button("Find official trailer on YouTube", "https://www.youtube.com/results?" + urlencode({"search_query": query}))
 
     # Links
     title_q = details["title"].replace(" ", "+")
