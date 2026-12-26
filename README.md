@@ -9,13 +9,13 @@ Find films similar to a favorite, blend the tastes behind several favorites, or 
 1. Select **Taste Blend** and keep *Avatar* and *Inception* as the two favorites.
 2. Choose **Closest matches**, click **Recommend**, and expand **How were these movies ranked?**
 3. Choose **More variety** and click **Recommend** again. Compare the films, shared tags, and mean similarity within each list.
-4. Open **More About** on a film to see its overview, explore trailer options, or add it to the sidebar watchlist.
+4. Select **View film** to open the details dialog. Use **Trailer and viewing links** for playback and streaming searches, or select **Save to watchlist** to keep the film in the sidebar for this session.
 
 In a live check with those two favorites, mean similarity between the ten recommended films was **0.262** for Closest matches and **0.074** for More variety. The lower value means the second list contained films with less similar metadata. This example measures diversity within one result set. User satisfaction would require separate evaluation.
 
 ## Interface
 
-These original project screenshots show the poster grid, movie details, and trailer layout. The current live version also includes Taste Blend, ranking controls, match scores, and shared tags.
+These original project screenshots show the poster grid, movie details, and trailer layout. The live Movie Discovery interface now uses a responsive cinema header, a poster grid with year and genre, and a film details dialog. It also includes Taste Blend, ranking controls, match scores, and shared tags.
 
 ![Original desktop dashboard with a watchlist on the left and ten movie posters arranged in two rows](https://github.com/user-attachments/assets/32c7fc84-b5ca-4b3a-8e4e-1ef1ea473430)
 
