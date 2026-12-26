@@ -3,7 +3,8 @@ import streamlit as st
 import pandas as pd
 import requests
 import pickle
-from urllib.parse import urlencode
+from html import escape
+from urllib.parse import urlencode, quote_plus
 import numpy as np
 import json
 import csv
@@ -37,41 +38,33 @@ def convert_to_embed(url):
 
 # PAGE BANNER + CSS
 def show_html_banner():
-    st.markdown(
-        """
-        <style>
-            body {margin:0; padding:0;}
-            .hero {
-                padding: 40px;
-                width: 100%;
-                text-align: center;
-                background: linear-gradient(to right, #0a0a0a, #1a1a1a);
-                color: white;
-                border-radius: 12px;
-                margin-bottom: 15px;
-            }
-            .movie-box {
-                background: #000;
-                padding: 20px;
-                color: white;
-                border-radius: 15px;
-                box-shadow: 0 0 15px rgba(255,255,255,0.1);
-                margin-bottom: 20px;
-            }
-        </style>
-        """,
-        unsafe_allow_html=True
+    posters = "".join(
+        f'<img src="{url}" alt="" width="105" height="158">'
+        for movie_id in (157336, 27205, 19995) if (url := fetch_poster(movie_id))
     )
-
-    st.markdown(
-        """
-        <div class='hero'>
-            <h1>🎬 AI Movie Recommendation System</h1>
-            <p>Choose a favorite, blend your tastes, or explore a genre.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.html(f"""
+    <style>
+    .stMainBlockContainer {{max-width: 1320px; padding-top: 3.5rem;}}
+    .cinema-hero {{position:relative; overflow:hidden; isolation:isolate; display:flex;
+        align-items:center; min-height:180px; padding:clamp(20px,4vw,48px);
+        border:1px solid #34394a; border-radius:18px; background:linear-gradient(105deg,#171a28,#29253b);}}
+    .cinema-hero h1 {{color:#faf5eb; font:600 clamp(2.2rem,5vw,4.3rem)/1.05 Georgia,serif;
+        letter-spacing:-.045em; padding:0; margin:0 0 12px;}}
+    .cinema-hero p {{color:#dfdce8; margin:0; max-width:40ch;}}
+    .cinema-art {{position:absolute; right:3%; top:-8%; display:flex; gap:8px;
+        transform:rotate(9deg); z-index:-1; opacity:.75;}}
+    .cinema-art img {{width:clamp(80px,8vw,130px);height:auto;aspect-ratio:2/3;object-fit:cover;border-radius:7px;}}
+    .film-poster,.film-placeholder {{width:100%;aspect-ratio:2/3;object-fit:cover;
+        border-radius:9px;background:#242631;display:block;}}
+    .film-placeholder {{display:grid;place-items:center;color:#d7d4de;}}
+    @media(max-width:1050px) {{.cinema-art {{opacity:.2;right:-6%;}}}}
+    @media(max-width:640px) {{.cinema-art {{display:none;}} .cinema-hero {{min-height:145px;}}
+        .film-poster,.film-placeholder {{max-width:220px;}}}}
+    </style>
+    <header class="cinema-hero"><div><h1>Movie Discovery</h1>
+    <p>Find your next film from {len(movies):,} catalog entries.</p></div>
+    <div aria-hidden="true" class="cinema-art">{posters}</div></header>
+    """)
 
 # LOAD MOVIE DATA
 @st.cache_resource
@@ -232,6 +225,47 @@ def rank_movies(seeds, diversity, limit=10):
                          for tags in results["tags"]]
     return results, chosen
 
+@st.dialog("Film details", width="large")
+def open_film(movie_id):
+    details = fetch_movie_details(movie_id)
+    poster = fetch_poster(movie_id)
+    LANGUAGE_MAP = {
+        "en": "English", "hi": "Hindi", "fr": "French", "de": "German",
+        "es": "Spanish", "it": "Italian", "ja": "Japanese", "ko": "Korean",
+        "zh": "Chinese", "ru": "Russian", "ta": "Tamil", "te": "Telugu", "ml": "Malayalam", "kn": "Kannada"
+    }
+
+
+    st.subheader(details["title"])
+    cover, info = st.columns([1, 2])
+    with cover:
+        if poster:
+            st.image(poster, width=180)
+    with info:
+        st.write(f"**Rating** · {details['rating']}")
+        st.write(f"**Release** · {details['release']}")
+        st.write(f"**Genres** · {details['genres']}")
+        language = details["original_language"]
+        st.write(f"**Original language** · {LANGUAGE_MAP.get(language, language)}")
+        director = get_director_info(movie_id)
+        if director:
+            st.write(f"**Director** · {director['name']}")
+    st.write(details["overview"] or "No overview available.")
+    saved = any(item["movie_id"] == movie_id for item in st.session_state.watchlist)
+    if st.button("Saved to watchlist" if saved else "Save to watchlist", disabled=saved,
+                 type="primary", key=f"save_{movie_id}"):
+        st.session_state.watchlist.append(dict(movie_id=movie_id, title=details["title"], poster=poster))
+        st.rerun()
+    with st.expander("Trailer and viewing links"):
+        trailer = fetch_trailer(movie_id)
+        title = quote_plus(details["title"])
+        if trailer:
+            st.video(trailer)
+            st.link_button("Watch trailer on YouTube", trailer)
+        else:
+            st.link_button("Find official trailer on YouTube", f"https://www.youtube.com/results?search_query={title}+official+trailer")
+        st.markdown(f"[TMDB](https://www.themoviedb.org/movie/{movie_id}) · [IMDb](https://www.imdb.com/find?q={title}) · [Watch online](https://www.google.com/search?q=watch+{title}+online) · [Netflix](https://www.netflix.com/search?q={title}) · [Prime Video](https://www.primevideo.com/search?phrase={title}) · [YouTube](https://www.youtube.com/results?search_query={title}+full+movie)")
+
 def clear_results():
     st.session_state.recommendations = None
     st.session_state.popup_movie_id = None
@@ -242,11 +276,12 @@ for key in ["popup_movie_id", "recommendations", "watchlist"]:
     if key not in st.session_state:
         st.session_state[key] = [] if key == "watchlist" else None
 
+st.subheader("Explore the catalog")
 mode = st.radio("Discover movies", ["By Movie Name", "Taste Blend", "By Genre"],
                 horizontal=True, on_change=clear_results)
 if mode == "By Genre":
     selected_tag = st.selectbox("Genre or keyword", all_tags, on_change=clear_results)
-    if st.button("Find Movies"):
+    if st.button("Find Movies", type="primary"):
         mask = movies["tags"].apply(lambda value: selected_tag.lower() in extract_tags(value))
         st.session_state.recommendations = movies[mask].head(10)
 else:
@@ -261,7 +296,7 @@ else:
                                format_func=titles.__getitem__, max_selections=5, on_change=clear_results)
     style = st.radio("Recommendation style", ["Closest matches", "More variety"],
                      horizontal=True, on_change=clear_results)
-    if st.button("Recommend", disabled=mode == "Taste Blend" and len(seeds) < 2):
+    if st.button("Recommend", type="primary", disabled=mode == "Taste Blend" and len(seeds) < 2):
         weight = 0.35 if style == "More variety" else 0.0
         results, chosen = rank_movies(seeds, weight)
         st.session_state.recommendations = results
@@ -273,7 +308,9 @@ else:
 # DISPLAY RECOMMENDATIONS
 if st.session_state.recommendations is not None:
     recs = st.session_state.recommendations.reset_index(drop=True)
-    st.write("### 🎯 Recommended Movies")
+    st.divider()
+    st.subheader("Your recommendations")
+    st.caption(f"{len(recs)} films · Open a film for its overview, trailer, and watchlist.")
 
     if "ranking_info" in st.session_state:
         seed_names, overlap = st.session_state.ranking_info
@@ -289,125 +326,32 @@ if st.session_state.recommendations is not None:
                 poster = fetch_poster(row["movie_id"])
                 with col:
                     if poster:
-                        st.markdown(f'<img src="{poster}" alt="Movie poster" loading="lazy" width="150" height="225" style="max-width:100%;object-fit:cover;border-radius:6px">', unsafe_allow_html=True)
+                        st.html(f'<img class="film-poster" src="{poster}" alt="{escape(str(row["title"]), quote=True)} poster" loading="lazy">')
                     else:
-                        st.caption("Poster unavailable")
+                        st.html('<div class="film-placeholder">No poster</div>')
                     st.write(f"**{row['title']}**")
+                    metadata = catalog_details().get(str(row["movie_id"]))
+                    if metadata:
+                        year = re.search(r"\b(?:19|20)\d{2}\b", metadata[1])
+                        st.caption(" · ".join(filter(None, [year.group() if year else "", metadata[2].split(",")[0]])))
                     if "affinity" in row:
                         st.caption(f"Match score {row['affinity']:.3f}")
                         if row["shared"]:
                             st.caption("Shared tags · " + ", ".join(row["shared"]))
-                    if st.button("More About", key=f"more_{row['movie_id']}"):
-                        st.session_state.popup_movie_id = row["movie_id"]
+                    if st.button("View film", key=f"more_{row['movie_id']}"):
+                        open_film(row["movie_id"])
 
-# FIXED MOVIE DETAILS POPUP 
-
-if st.session_state.popup_movie_id:
-    movie_id = st.session_state.popup_movie_id
-    details = fetch_movie_details(movie_id)
-
-    poster = fetch_poster(movie_id) or None
-    trailer = fetch_trailer(movie_id)
-    trailer_embed = convert_to_embed(trailer)
-
-    st.markdown("<div class='movie-box'>", unsafe_allow_html=True)
-
-    LANGUAGE_MAP = {
-        "en": "English", "hi": "Hindi", "fr": "French", "de": "German",
-        "es": "Spanish", "it": "Italian", "ja": "Japanese", "ko": "Korean",
-        "zh": "Chinese", "ru": "Russian", "ta": "Tamil", "te": "Telugu", "ml": "Malayalam", "kn": "Kannada"
-    }
-
-    st.markdown("<hr>", unsafe_allow_html=True)
-    st.markdown("""
-    <h2 id="movie_details_section" style="text-align:center;">Movie Details</h2>
-    """, unsafe_allow_html=True)
-
-    st.markdown(f"## 🎬 {details['title']}")
-
-    if poster:
-        st.image(poster, width=250)
-
-    st.write(f"**⭐ Rating:** {details['rating']}")
-    st.write(f"**📅 Release:** {details['release']}")
-    st.write(f"**🎭 Genres:** {details['genres']}")
-
-    lang_code = details.get('original_language', 'N/A')
-    st.write(f"**🌐 Language:** {LANGUAGE_MAP.get(lang_code, lang_code)}")
-
-    # Director info
-    director = get_director_info(movie_id)
-    if director:
-        st.markdown(
-            f"🎬<strong> Director:</strong> <a href='{director['tmdb']}' target='_blank'>{director['name']}</a>",
-            unsafe_allow_html=True
-        )
-
-    # Overview
-    st.write("### 📖 Overview")
-    st.write(details["overview"] or "No overview available.")
-
-    # More Information
-    st.markdown(
-        f"""
-        <h4> For More Information:</h4>
-        <a href="https://www.themoviedb.org/movie/{movie_id}" target="_blank">TMDB Page</a>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # Trailer
-    st.write("### 🎞 Trailer")
-    if trailer_embed:
-        st.video(trailer)
-        st.link_button("Watch trailer on YouTube", trailer)
-    else:
-        year = str(details.get("release", ""))[:4]
-        query = " ".join(filter(None, [details["title"], year if year.isdigit() else "", "official movie trailer"]))
-        st.link_button("Find official trailer on YouTube", "https://www.youtube.com/results?" + urlencode({"search_query": query}))
-
-    # Links
-    title_q = details["title"].replace(" ", "+")
-    st.write("### 🔗 Direct Links")
-    st.markdown(
-        f"""
-        <ul>
-            <li><a href="https://www.imdb.com/find?q={title_q}" target="_blank">IMDB Search</a></li>
-            <li><a href="https://www.themoviedb.org/movie/{movie_id}" target="_blank">TMDB Page</a></li>
-            <li><a href="https://www.google.com/search?q=watch+{title_q}+online" target="_blank">Watch Online</a></li>
-            <li><a href="https://www.youtube.com/results?search_query={title_q}+full+movie" target="_blank">YouTube Search</a></li>
-            <li><a href="https://www.netflix.com/search?q={title_q}" target="_blank">Netflix Search</a></li>
-            <li><a href="https://www.primevideo.com/search?phrase={title_q}" target="_blank">Amazon Prime</a></li>
-        </ul>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # Watchlist
-    if st.button("➕ Add to Watchlist"):
-        if movie_id not in [m["movie_id"] for m in st.session_state.watchlist]:
-            st.session_state.watchlist.append(
-                {"movie_id": movie_id, "title": details["title"], "poster": poster}
-            )
-            st.success("Added to Watchlist!")
-        else:
-            st.info("Already in Watchlist.")
-
-    st.markdown("</div>", unsafe_allow_html=True)
-
-# SIDEBAR WATCHLIST
-st.sidebar.header("🎯 Your Watchlist")
-
-if not st.session_state.watchlist:
-    st.sidebar.write("No movies added.")
-else:
-    new_list = []
-    for item in st.session_state.watchlist:
-        st.sidebar.markdown(f"**{item['title']}**")
-        if item["poster"]:
-            st.sidebar.image(item["poster"], width=120)
-
-        if st.sidebar.button("Remove", key=f"rm_{item['movie_id']}"):
-            continue
-        new_list.append(item)
-    st.session_state.watchlist = new_list
+# Session watchlist
+with st.sidebar:
+    st.header("Watchlist")
+    saved_films = st.session_state.watchlist
+    st.caption(f"{len(saved_films)} saved this session")
+    if not saved_films:
+        st.write("Open a film and select **Save to watchlist** to keep it here.")
+    for item in saved_films:
+        st.divider()
+        if st.button(item["title"], key=f"view_saved_{item['movie_id']}"):
+            open_film(item["movie_id"])
+        if st.button("Remove", key=f"rm_{item['movie_id']}"):
+            st.session_state.watchlist.remove(item)
+            st.rerun()
