@@ -4,6 +4,7 @@ import pandas as pd
 import requests
 import pickle
 from urllib.parse import urlencode
+import numpy as np
 import csv
 from pathlib import Path
 import re
@@ -65,7 +66,7 @@ def show_html_banner():
         """
         <div class='hero'>
             <h1>🎬 AI Movie Recommendation System</h1>
-            <p>Discover movies by name or genre, watch trailers, Direct Links and save to watchlist.</p>
+            <p>Choose a favorite, blend your tastes, or explore a genre.</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -199,52 +200,75 @@ def get_director_info(movie_id):
         "movies": movies_list,
     }
 
-# RECOMMENDATION FUNCTIONS
-def get_recommendations_by_title(title):
-    if title not in movies["title"].values:
-        return pd.DataFrame()
+# Recommendation lab
+def rank_movies(seeds, diversity, limit=10):
+    # Rank only unseen titles. Greedy MMR balances seed affinity and redundancy.
+    scores = np.mean(np.asarray(cosine_sim)[seeds], axis=0)
+    order = np.argsort(-scores, kind="stable")
+    pool = [int(i) for i in order if i not in seeds][:100]
+    chosen = []
+    while pool and len(chosen) < limit:
+        affinity = scores[pool]
+        if chosen and diversity:
+            redundancy = np.asarray(cosine_sim)[np.ix_(pool, chosen)].max(axis=1)
+            affinity = (1 - diversity) * affinity - diversity * redundancy
+        chosen.append(pool.pop(int(np.argmax(affinity))))
+    results = movies.iloc[chosen].copy()
+    results["affinity"] = scores[chosen]
+    seed_tags = set().union(*(extract_tags(movies.iloc[i]["tags"]) for i in seeds))
+    results["shared"] = [sorted(seed_tags.intersection(extract_tags(tags)))[:4]
+                         for tags in results["tags"]]
+    return results, chosen
 
-    idx = movies["title"].tolist().index(title)
-    sim_scores = sorted(
-        list(enumerate(cosine_sim[idx])),
-        key=lambda x: x[1],
-        reverse=True
-    )
-    indices = [i for i, _ in sim_scores if i != idx][:10]
-    return movies.iloc[indices]
+def clear_results():
+    st.session_state.recommendations = None
+    st.session_state.popup_movie_id = None
+    st.session_state.pop("ranking_info", None)
 
-def get_recommendations_by_tag(tag):
-    tag = tag.lower()
-    mask = movies["tags"].apply(lambda x: tag in extract_tags(x))
-    return movies[mask].head(10)
-
-# SESSION STATE
 show_html_banner()
-
 for key in ["popup_movie_id", "recommendations", "watchlist"]:
     if key not in st.session_state:
         st.session_state[key] = [] if key == "watchlist" else None
 
-# MODE SELECTOR
-mode = st.radio("Select mode:", ["By Movie Name", "By Genre"], horizontal=True)
-
-if mode == "By Movie Name":
-    selected_movie = st.selectbox("Choose a movie:", movies["title"])
-    if st.button("Recommend"):
-        st.session_state.recommendations = get_recommendations_by_title(selected_movie)
-        st.session_state.popup_movie_id = None
-
-else:
-    selected_tag = st.selectbox("Choose Genre:", all_tags)
+mode = st.radio("Discover movies", ["By Movie Name", "Taste Blend", "By Genre"],
+                horizontal=True, on_change=clear_results)
+if mode == "By Genre":
+    selected_tag = st.selectbox("Genre or keyword", all_tags, on_change=clear_results)
     if st.button("Find Movies"):
-        st.session_state.recommendations = get_recommendations_by_tag(selected_tag)
-        st.session_state.popup_movie_id = None
+        mask = movies["tags"].apply(lambda value: selected_tag.lower() in extract_tags(value))
+        st.session_state.recommendations = movies[mask].head(10)
+else:
+    positions = range(len(movies))
+    titles = movies["title"].tolist()
+    if mode == "By Movie Name":
+        seeds = [st.selectbox("Choose a movie:", positions, format_func=titles.__getitem__,
+                              on_change=clear_results)]
+    else:
+        defaults = [titles.index(t) for t in ("Avatar", "Inception") if t in titles]
+        seeds = st.multiselect("Blend 2–5 favorites", positions, default=defaults,
+                               format_func=titles.__getitem__, max_selections=5, on_change=clear_results)
+    style = st.radio("Recommendation style", ["Closest matches", "More variety"],
+                     horizontal=True, on_change=clear_results)
+    if st.button("Recommend", disabled=mode == "Taste Blend" and len(seeds) < 2):
+        weight = 0.35 if style == "More variety" else 0.0
+        results, chosen = rank_movies(seeds, weight)
+        st.session_state.recommendations = results
+        similarities = np.asarray(cosine_sim)[np.ix_(chosen, chosen)]
+        pair_scores = similarities[np.triu_indices(len(chosen), 1)]
+        st.session_state.ranking_info = (", ".join(titles[i] for i in seeds),
+                                         float(pair_scores.mean()) if pair_scores.size else 0)
 
 # DISPLAY RECOMMENDATIONS
 if st.session_state.recommendations is not None:
     recs = st.session_state.recommendations.reset_index(drop=True)
     st.write("### 🎯 Recommended Movies")
 
+    if "ranking_info" in st.session_state:
+        seed_names, overlap = st.session_state.ranking_info
+        with st.expander("How were these movies ranked?"):
+            st.write(f"Based on {seed_names}. Each match score is the average cosine similarity to your selected titles.")
+            st.write("More variety reranks the closest 100 candidates, balancing similarity to your favorites against similarity to films already selected.")
+            st.caption(f"Catalog: {len(movies):,} entries · Mean similarity between these results: {overlap:.3f}. Lower values indicate a more varied list.")
     for i in range(0, len(recs), 5):
         cols = st.columns(5)
         for col, j in zip(cols, range(i, i + 5)):
@@ -257,6 +281,10 @@ if st.session_state.recommendations is not None:
                     else:
                         st.caption("Poster unavailable")
                     st.write(f"**{row['title']}**")
+                    if "affinity" in row:
+                        st.caption(f"Match score {row['affinity']:.3f}")
+                        if row["shared"]:
+                            st.caption("Shared tags · " + ", ".join(row["shared"]))
                     if st.button("More About", key=f"more_{row['movie_id']}"):
                         st.session_state.popup_movie_id = row["movie_id"]
 
