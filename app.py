@@ -3,7 +3,8 @@ import streamlit as st
 import pandas as pd
 import requests
 import pickle
-import time
+import csv
+from pathlib import Path
 import re
 
 # STREAMLIT CONFIG
@@ -13,16 +14,14 @@ import os
 TMDB_API_KEY = os.environ.get('TMDB_API_KEY', '')
 
 # SAFE REQUEST FUNCTION
-def safe_request(url, retries=3, delay=1, timeout=5):
-    for _ in range(retries):
-        try:
-            resp = requests.get(url, timeout=timeout)
-            if resp.status_code == 200:
-                return resp.json()
-        except:
-            pass
-        time.sleep(delay)
-    return None
+def safe_request(url):
+    if not TMDB_API_KEY:
+        return None
+    try:
+        response = requests.get(url, timeout=2)
+        return response.json() if response.ok else None
+    except (requests.RequestException, ValueError):
+        return None
 
 # YOUTUBE EMBED FIX
 def convert_to_embed(url):
@@ -103,25 +102,26 @@ def extract_tags(value):
     return []
 
 # Build list of all tags
-all_tags_set = set()
-for t in movies["tags"]:
-    tags = extract_tags(t)
-    for tag in tags:
-        all_tags_set.add(tag.capitalize())
+@st.cache_resource(show_spinner=False)
+def tag_choices():
+    return sorted({tag.capitalize() for value in movies["tags"] for tag in extract_tags(value)})
 
-all_tags = sorted(list(all_tags_set))
+all_tags = tag_choices()
 
 # TMDB HELPERS
-@st.cache_data
-def fetch_poster(movie_id):
-    url = f"https://api.themoviedb.org/3/movie/{movie_id}?api_key={TMDB_API_KEY}"
-    data = safe_request(url)
-    if not data:
-        return None
-    p = data.get("poster_path")
-    return f"https://image.tmdb.org/t/p/w500{p}" if p else None
+@st.cache_resource(show_spinner=False)
+def poster_index():
+    # TMDB-to-IMDb identifiers from GroupLens ml-latest-small/links.csv.
+    with Path(__file__).with_name("data").joinpath("poster_ids.csv").open() as source:
+        return {int(row["tmdb_id"]): row["imdb_id"] for row in csv.DictReader(source)}
 
-@st.cache_data
+def fetch_poster(movie_id):
+    imdb_id = poster_index().get(int(movie_id))
+    if imdb_id:
+        return f"https://images.metahub.space/poster/small/{imdb_id}/img"
+    return None
+
+@st.cache_data(show_spinner=False)
 def fetch_movie_details(movie_id):
     url = f"https://api.themoviedb.org/3/movie/{movie_id}?api_key={TMDB_API_KEY}"
     data = safe_request(url)
@@ -136,7 +136,7 @@ def fetch_movie_details(movie_id):
         "original_language": data.get("original_language", "N/A")
     }
 
-@st.cache_data
+@st.cache_data(show_spinner=False)
 def fetch_trailer(movie_id):
     url = f"https://api.themoviedb.org/3/movie/{movie_id}/videos?api_key={TMDB_API_KEY}"
     data = safe_request(url)
@@ -148,7 +148,7 @@ def fetch_trailer(movie_id):
             return f"https://www.youtube.com/watch?v={v.get('key')}"
     return None
 
-@st.cache_data
+@st.cache_data(show_spinner=False)
 def get_director_info(movie_id):
     url = f"https://api.themoviedb.org/3/movie/{movie_id}/credits?api_key={TMDB_API_KEY}"
     data = safe_request(url)
@@ -236,7 +236,9 @@ if st.session_state.recommendations is not None:
                 poster = fetch_poster(row["movie_id"])
                 with col:
                     if poster:
-                        st.image(poster, width=150)
+                        st.markdown(f'<img src="{poster}" alt="Movie poster" loading="lazy" width="150" height="225" style="max-width:100%;object-fit:cover;border-radius:6px">', unsafe_allow_html=True)
+                    else:
+                        st.caption("Poster unavailable")
                     st.write(f"**{row['title']}**")
                     if st.button("More About", key=f"more_{row['movie_id']}"):
                         st.session_state.popup_movie_id = row["movie_id"]
@@ -247,8 +249,12 @@ if st.session_state.popup_movie_id:
     movie_id = st.session_state.popup_movie_id
     details = fetch_movie_details(movie_id)
     if details is None:
-        st.error("⚠️ Could not load movie details. Please try again.")
-        st.stop()
+        row = movies.loc[movies["movie_id"] == movie_id].iloc[0]
+        overview = row.get("overview", "")
+        if isinstance(overview, list):
+            overview = " ".join(overview)
+        details = dict(title=row["title"], overview=overview, rating="Unavailable",
+                       release="Unavailable", genres="Unavailable", original_language="")
 
     poster = fetch_poster(movie_id) or None
     trailer = fetch_trailer(movie_id)
