@@ -1,197 +1,120 @@
 # AI Movie Recommendation System
 
-[Open the live demo](https://jeevan-movie-recommender.onrender.com)
+Find films similar to a favorite, blend the tastes behind several favorites, or browse a genre or keyword. The Streamlit app ranks a catalog of **4,809 movie entries** and lets you compare a close-match list with a more varied one.
 
-## Try the recommendation lab
+**[Open the live demo](https://jeevan-movie-recommender.onrender.com)** · [Ranking method](#ranking-method) · [Architecture](#architecture) · [Run locally](#run-locally)
 
-1. Select **Taste Blend** and keep *Avatar* and *Inception*, or pick two to five favorites.
-2. Choose **Closest matches** and click **Recommend**. Each card shows average cosine similarity to the selected films and up to four shared catalog tags.
-3. Switch to **More variety** and click **Recommend** again. Open **How were these movies ranked?** to compare the mean similarity within each result set.
+## Try the demo
 
-The baseline averages the seed movies’ rows in the precomputed similarity matrix and excludes the seeds. The diversity mode selects from the top 100 candidates using maximal marginal relevance. After the first pick, its objective is 0.65 × average seed similarity − 0.35 × maximum similarity to an already selected film. Shared tags describe overlap. The score is a similarity measure, not a probability of user satisfaction.
+1. Select **Taste Blend** and keep *Avatar* and *Inception* as the two favorites.
+2. Choose **Closest matches**, click **Recommend**, and expand **How were these movies ranked?**
+3. Choose **More variety** and click **Recommend** again. Compare the films, shared tags, and mean similarity within each list.
+4. Open **More About** on a film to see its overview, explore trailer options, or add it to the sidebar watchlist.
 
-## Project Description
-This project is an AI Movie Recommendation System built using Streamlit and powered by a Machine Learning model. It allows users to discover movies in two ways: by selecting a movie title or by choosing a genre/tag.
+In a live check with those two favorites, mean similarity between the ten recommended films was **0.262** for Closest matches and **0.074** for More variety. The lower value means the second list contained films with less similar metadata. This example measures diversity within one result set. User satisfaction would require separate evaluation.
 
-The recommendation engine uses TF-IDF Vectorization and Cosine Similarity to find movies similar to the selected title based on their combined tags (genres, keywords, cast, and director).
+## Interface
 
-To enrich the user experience, the system also fetches movie posters, descriptions, ratings, release dates, trailers, and useful direct links, all through the TMDB API. Users can also save movies to a personalized Watchlist for quick access.
+These original project screenshots show the poster grid, movie details, and trailer layout. The current live version also includes Taste Blend, ranking controls, match scores, and shared tags.
 
->Dataset is [HERE](https://www.kaggle.com/datasets/tmdb/tmdb-movie-metadata)
+![Original desktop dashboard with a watchlist on the left and ten movie posters arranged in two rows](https://github.com/user-attachments/assets/32c7fc84-b5ca-4b3a-8e4e-1ef1ea473430)
 
-## Table of Contents
+<details>
+<summary>Movie details and trailer screenshots</summary>
 
-- [Overview](#overview)
-- [Features](#features)
-- [Theory of Recommendation Systems](#theory-of-recommendation-systems)
-- [Installation](#installation)
-- [Usage](#usage)
-- [Dataset](#dataset)
-- [Model](#model)
-- [Results](#results)
-- [Contributing](#contributing)
-- [License](#license)
+![Movie details view with poster and descriptive metadata](https://github.com/user-attachments/assets/9a896439-eb13-4d36-b047-ee32403ce2e8)
 
-## Overview
+![Trailer section and external movie links](https://github.com/user-attachments/assets/6d3d3835-d35a-4665-9977-915c00e0c525)
 
-This project is an AI Movie Recommendation System built using Streamlit, Python, and a content-based machine learning model.
-Users can explore movies in two ways:
-	•  By selecting a movie title
-	•  By choosing a genre or tag
+</details>
 
-The system analyzes movie metadata—genres, keywords, cast, and director—using TF-IDF Vectorization and Cosine Similarity, then recommends the top 10 most similar movies.
-It also integrates with the TMDB API to display:
-	•	Movie posters
-	•	Overview
-	•	Ratings & release info
-	•	Genres & language
-	•	Director details
-	•	YouTube trailers
-	•	Direct links (IMDB, Netflix, Prime Video, YouTube)
+## Discovery modes
 
-Users can also save movies to a session watchlist
+| Mode | Input | Result |
+| --- | --- | --- |
+| By Movie Name | One catalog title | Ten recommendations, with the selected entry excluded |
+| Taste Blend | Two to five catalog entries | Ten recommendations ranked against all selected entries |
+| By Genre | A genre or keyword from the catalog | Up to ten entries containing the selected tag, in catalog order |
 
-## Features
+Title-based results show a match score and up to four shared tags when available. Movie cards load posters independently of ranking. The sidebar watchlist is scoped to the current Streamlit session.
 
-Movie-based recommendations using cosine similarity
-	•   Genre/Tag-based movie filtering
-	•   TF-IDF NLP model for similarity
-	•   HD posters fetched from TMDB API
-	•   YouTube trailers embedded directly
-	•   Full movie details (rating, overview, cast, director)
-	•   Direct links to IMDB, TMDB, Google & streaming platforms
-	•	Watchlist sidebar (add/remove movies)
-	•	Premium UI with custom CSS & responsive layout
+## Ranking method
 
-## Theory of Recommendation Systems
+The content-based model represents movie metadata as TF-IDF features. The deployed app loads a precomputed cosine-similarity matrix alongside the catalog. Each matrix position corresponds to the same positional row in the movie table.
 
-### What is a Recommendation System?
+- **Closest matches.** For each candidate, average its cosine similarities to the selected favorites. Exclude the selected entries and take the ten highest-scoring candidates.
+- **More variety.** Start with the 100 closest eligible candidates. Select the highest-affinity film first. For each subsequent pick, maximize `0.65 × average seed similarity − 0.35 × maximum similarity to an existing pick`. This is maximal marginal relevance (MMR).
+- **Explanations.** Each card displays its average similarity to the favorites, even in diversity mode. Shared tags come from the intersection of the candidate’s tags with the combined seed tags. They describe overlap; they are not feature-attribution weights.
+- **List diversity.** The ranking panel averages cosine similarity across distinct pairs in the result list. With ten results, that is 45 pairs.
 
-A recommendation system is a subclass of information filtering systems that seek to predict the rating or preference a user would give to an item. They are widely used in various applications like movie recommendations, product recommendations, and content recommendations.
+## Architecture
 
-### Types of Recommendation Systems
+```mermaid
+flowchart TD
+    UI["Streamlit interface on Render"] --> Mode{"Discovery mode"}
+    Model["Cached catalog and similarity matrix"] --> Rank["Average seed similarity"]
+    Model --> Tags["Catalog tag filter"]
+    Mode -->|Title or blend| Rank
+    Mode -->|Genre or keyword| Tags
+    Rank --> Style{"Ranking style"}
+    Style -->|Closest matches| Cards["Movie cards"]
+    Style -->|More variety| MMR["MMR selection"]
+    MMR --> Cards
+    Tags --> Cards
+    Cards --> Details["Movie details and trailer"]
+    Details --> Watch["Session watchlist"]
+```
 
-1. **Content-Based Filtering**: This method recommends items similar to those a user liked in the past. It relies on the attributes of the items and a profile of the user's preferences.
+| Component | Responsibility |
+| --- | --- |
+| Python, NumPy, pandas | Load the model artifact, rank catalog rows, and compute list statistics |
+| Streamlit | Render controls, cache shared resources, and hold per-session selections and watchlists |
+| Local poster index and MetaHub | Map TMDB IDs to IMDb IDs locally, then load poster images in the browser |
+| TMDB | Supply optional metadata, credits, and trailer references when an API key is configured |
+| Cinemeta and YouTube | Look up an alternate trailer by IMDb ID and offer playback or a title-specific search |
+| Render | Host the public Streamlit service and deploy updates from GitHub |
 
-2. **Collaborative Filtering**: This method recommends items based on the preferences of similar users. It doesn't require the attributes of the items and instead focuses on user-item interactions.
+A missing metadata key does not prevent ranking. When detailed metadata is unavailable, the app uses the catalog title and overview. Some films lack a mapped poster or playable trailer.
 
-3. **Hybrid Methods**: These methods combine content-based and collaborative filtering to provide more accurate recommendations.
-   
-    <img width="1200" height="557" alt="40537_2022_592_Fig1_HTML" src="https://github.com/user-attachments/assets/c94efcfa-f6fe-404f-be46-0266c924d066" />
+## Repository structure
 
-### Cosine Similarity
+| Runtime file | Purpose |
+| --- | --- |
+| [app.py](app.py) | Streamlit entry point, ranking algorithms, explanations, watchlist, and external lookups |
+| [movie_data.pkl](movie_data.pkl) | Serialized movie table and pairwise similarity matrix |
+| [data/poster_ids.csv](data/poster_ids.csv) | Local TMDB-to-IMDb identifier mapping used for posters and trailer lookup |
+| [.streamlit/config.toml](.streamlit/config.toml) | Dashboard theme and colors |
+| [requirements.txt](requirements.txt) | Python dependencies |
 
-In this project, we use cosine similarity to measure the similarity between movie titles. Cosine similarity is a metric used to measure how similar two vectors are. It is calculated as the cosine of the angle between two vectors projected in a multi-dimensional space. For movie recommendation, the vectors represent movie features, and the similarity score indicates how alike two movies are.
+## Run locally
 
-## Installation
+Install Git LFS before cloning so the model artifact is downloaded. From a macOS or Linux terminal:
 
-1. Clone the repository:
-    ```bash
-    git clone https://github.com/jeevank2865/AI-Movie-Recommendation-System.git
-    cd AI-Movie-Recommendation-System
-    ```
+```bash
+git lfs install
+git clone https://github.com/jeevank2865/AI-Movie-Recommendation-System.git
+cd AI-Movie-Recommendation-System
+git lfs pull
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+streamlit run app.py
+```
 
-2. Install the required packages:
-    ```bash
-    pip install -r requirements.txt
-    ```
-3. Add your TMDB API key:
-   ```bash
-    export TMDB_API_KEY="YOUR_API_KEY"
-    ```
-4. Run the Streamlit app:
-   ```bash
-    streamlit run app.py
-    ```
-## Usage
+Open [localhost:8501](http://localhost:8501). To enable TMDB metadata, set `TMDB_API_KEY` in the process environment before starting Streamlit. On Render, configure it in the service environment settings.
 
-1. Run the Streamlit app:
-    ```bash
-    streamlit run app.py
-    ```
+## Deployment
 
-2. Open your web browser and go to `http://localhost:8501`.
+Render runs the app as a Python web service. The build installs dependencies and checks that the movie table and similarity matrix load with matching row counts. The start command binds Streamlit to Render’s assigned port:
 
-3. Select Recommendation Mode
-	•   By Movie Name – AI recommends 10 similar movies
-	•	By Genre – Filter movies by tag/genre
+```bash
+streamlit run app.py --server.address=0.0.0.0 --server.port=$PORT --server.headless=true
+```
 
-4. Explore movie details
+The service health endpoint is `/_stcore/health`. The free instance can take longer to open after inactivity.
 
-    Click More About to view:
-	    •	Poster
-	    •	Overview
-	    •	Ratings & genres
-	    •	Trailer
-	    •	Director info
-	    •	Direct links to search platforms
+## Data and credits
 
-5. Manage Watchlist
-	•	Add movie to watchlist
-	•	View watchlist in sidebar
-	•	Remove items easily
-
-
-## Dataset
-The dataset used in this project contains detailed information about movies, including their titles, IDs, genres, keywords, cast, crew, and overviews. The raw data comes from the TMDB 5000 dataset and is preprocessed to generate a serialized file named movie_data.pkl, which includes:
-
-   •	  The cleaned and preprocessed movies dataframe
-  
-   •	  The combined “tags” column used for NLP
-  
-   •	  The cosine similarity matrix for movie-to-movie comparison
-
-The original dataset consists of two main CSV files:
-
-  •	[tmdb_5000_movies.csv](https://www.kaggle.com/datasets/tmdb/tmdb-movie-metadata/download?datasetVersionNumber=1)
-   
-   . [tmdb_5000_credits.csv](https://www.kaggle.com/datasets/tmdb/tmdb-movie-metadata/download?datasetVersionNumber=1)
-
-This processed dataset is used by the recommendation engine to compute cosine similarity between movies and generate the top recommended titles.
-
-
-## Model
-
-The recommendation engine uses a Content-Based Filtering approach. Each movie is converted into a text representation (tags) made from its genres, keywords, cast, and director.
-
-These tags are transformed into numerical vectors using TF-IDF Vectorization, and movie similarity is calculated using Cosine Similarity.
-
-The top 10 movies with the highest similarity scores are recommended to the user.
-The processed movie data and similarity matrix are stored in `movie_data.pkl` for fast loading in the app.
-
-## Results
-
-The system successfully returns the top 10 closest matching movies for any selected title using cosine similarity. Movie posters, ratings, overviews, and other details are fetched live from the TMDB API, providing accurate and visually rich information. The application also includes trailer embedding and a watchlist feature, enhancing the user experience. Additionally, the genre-based search option offers a flexible way for users to explore movies based on their interests.
-<br>
-<br>
-1. Home Page (Dashboard + Recommendations+Watchlist)
-<br>
-<br>
-<br>
-<img width="1465" height="827" alt="Screenshot 2025-11-21 at 5 27 21 PM" src="https://github.com/user-attachments/assets/32c7fc84-b5ca-4b3a-8e4e-1ef1ea473430" />
-<br>
-<br>
-<br>
-<br>
-2. Movie Details Section
-<br>
-<br>
-<br>
-<img width="1470" height="652" alt="Screenshot 2025-11-21 at 5 27 56 PM" src="https://github.com/user-attachments/assets/9a896439-eb13-4d36-b047-ee32403ce2e8" />
-<br>
-<br>
-<br>
-3. Trailer + Direct Links Section
-<br>
-<br>
-<br>
-<img width="1465" height="470" alt="Screenshot 2025-11-21 at 5 28 08 PM" src="https://github.com/user-attachments/assets/6d3d3835-d35a-4665-9977-915c00e0c525" />
-
-
-## Contributing
-
-Contributions are welcome to improve this project. To contribute, simply fork the repository, create a new branch, make your changes, and submit a pull request. Future enhancements could include adding collaborative filtering, implementing a user login system, and introducing personalized recommendations based on user ratings.
-
-## License
-
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
+- [TMDB 5000 Movie Dataset](https://www.kaggle.com/datasets/tmdb/tmdb-movie-metadata) — source movie metadata.
+- [GroupLens MovieLens datasets](https://grouplens.org/datasets/movielens/) — movie identifier mappings used for poster and trailer lookup.
+- [The Movie Database](https://www.themoviedb.org/) — optional movie information and video references.
