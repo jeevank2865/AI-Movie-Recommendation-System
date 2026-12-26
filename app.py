@@ -5,6 +5,7 @@ import requests
 import pickle
 from urllib.parse import urlencode
 import numpy as np
+import json
 import csv
 from pathlib import Path
 import re
@@ -123,19 +124,30 @@ def fetch_poster(movie_id):
         return f"https://images.metahub.space/poster/small/{imdb_id}/img"
     return None
 
-@st.cache_data(show_spinner=False)
+@st.cache_resource(show_spinner=False)
+def catalog_details():
+    path = Path(__file__).with_name("data") / "movie_details.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+@st.cache_data(show_spinner=False, ttl=3600)
 def fetch_movie_details(movie_id):
+    rating, release, genres, language = catalog_details().get(str(movie_id), [""] * 4)
+    row = movies.loc[movies["movie_id"] == movie_id].iloc[0]
+    overview = row.get("overview", "")
+    if isinstance(overview, list):
+        overview = " ".join(overview)
     url = f"https://api.themoviedb.org/3/movie/{movie_id}?api_key={TMDB_API_KEY}"
-    data = safe_request(url)
-    if not data:
-        return None
+    live = safe_request(url) or {}
+    if live.get("vote_count", 0) > 0:
+        rating = f"{live['vote_average']:.1f}"
+    date = pd.to_datetime(live.get("release_date") or release, errors="coerce")
     return {
-        "title": data.get("title", ""),
-        "overview": data.get("overview", ""),
-        "rating": data.get("vote_average", "N/A"),
-        "release": data.get("release_date", "N/A"),
-        "genres": ", ".join([g["name"] for g in data.get("genres", [])]),
-        "original_language": data.get("original_language", "N/A")
+        "title": live.get("title") or row["title"],
+        "overview": live.get("overview") or overview,
+        "rating": f"{rating}/10 (TMDB)" if rating else "No recorded votes",
+        "release": date.strftime("%d %b %Y") if pd.notna(date) else "Not recorded",
+        "genres": ", ".join(g["name"] for g in live.get("genres", [])) or genres or "Not recorded",
+        "original_language": live.get("original_language") or language or "Not recorded",
     }
 
 @st.cache_data(show_spinner=False, ttl=3600)
@@ -293,13 +305,6 @@ if st.session_state.recommendations is not None:
 if st.session_state.popup_movie_id:
     movie_id = st.session_state.popup_movie_id
     details = fetch_movie_details(movie_id)
-    if details is None:
-        row = movies.loc[movies["movie_id"] == movie_id].iloc[0]
-        overview = row.get("overview", "")
-        if isinstance(overview, list):
-            overview = " ".join(overview)
-        details = dict(title=row["title"], overview=overview, rating="Unavailable",
-                       release="Unavailable", genres="Unavailable", original_language="")
 
     poster = fetch_poster(movie_id) or None
     trailer = fetch_trailer(movie_id)
